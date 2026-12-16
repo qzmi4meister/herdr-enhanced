@@ -1,7 +1,7 @@
 // A lazy file browser for the focused pane's folder, with bounded read-only previews.
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, Editor, EditorState, Textarea, TextareaState, ScrollHandle } from "gpui-base";
-import { spaces, panes, focused, exec, readTextFile, watchFolder, theme, settings, window, props, home, appHome, pickFolder, notify } from "herdr";
+import { spaces, panes, focused, exec, readTextFile, watchFolder, theme, settings, window, props, appHome, pickFolder, notify } from "herdr";
 
 // The panels share data in one VM, but their host tasks belong to separate copies.
 const scans = globalThis[Symbol.for("herdr.repoStatus.v2")] ??= new Map();
@@ -146,6 +146,27 @@ async function directory(path, on, selected = "") {
     out.push({ name: fields[i + 1], dir: fields[i] === "d" });
   }
   return out;
+}
+
+async function downloadFile(machine, source, folder, platform) {
+  const windows = platform === "windows";
+  const helper = appHome() + (windows ? "\\mods\\files-download\\download.py" : "/mods/files-download/download.py");
+  let python = platform === "macos" ? "/usr/bin/python3" : "python3";
+  if (windows) {
+    // Probe before transferring so a failed download never runs twice.
+    python = null;
+    for (const [command, ...flags] of [["py.exe", "-3"], ["python.exe"], ["python3.exe"]]) {
+      const probe = await exec(command, [...flags, "-I", "-X", "utf8", "-c",
+        "import sys; print(sys.executable)"], { timeout: 5000 }).catch(() => null);
+      if (probe?.code === 0 && probe.stdout.trim()) { python = probe.stdout.trim(); break; }
+    }
+    if (!python) throw new Error("Python 3 not found. Install Python and restart Herdr.");
+  }
+  const args = ["-I", "-X", "utf8", helper, machine, source];
+  if (folder) args.push(folder);
+  const result = await exec(python, args, { timeout: 600000 });
+  if (result.code !== 0) throw new Error(result.stderr.trim() || "Download failed");
+  return JSON.parse(result.stdout);
 }
 
 export default class Files extends View {
@@ -389,11 +410,12 @@ export default class Files extends View {
 
   downloadButton(path, t) {
     const machine = this.on, source = under(this.root, path);
+    const platform = window()?.platform;
     const id = JSON.stringify([machine, source]);
     const busy = this.downloads.has(id);
     return h_flex().id("download-" + path).size(24).flex_none().items_center().justify_center()
       .rounded(5).text_color(busy ? t.accent : t.muted)
-      .tooltip(busy ? "Downloading…" : "Download to Mac · ⌥-click to choose folder")
+      .tooltip(busy ? "Downloading…" : "Download · " + (platform === "macos" ? "⌥" : "Alt") + "-click to choose folder")
       .when(!busy, el => el.cursor_pointer().hover(s => s.bg(t.raised).text_color(t.foreground)))
       .on_click((event, cx) => {
         cx.stop_propagation();
@@ -403,13 +425,10 @@ export default class Files extends View {
         cx.notify();
         cx.spawn(async cx => {
           try {
-            const folder = choose ? await pickFolder({ prompt: "Download here" }) : home() + "/Downloads";
-            if (!folder) return;
-            const helper = appHome() + "/mods/files-download/download.py";
-            const result = await exec("/usr/bin/python3", ["-I", helper, machine, source, folder], { timeout: 600000 });
-            if (result.code !== 0) throw new Error(result.stderr.trim() || "Download failed");
-            notify({ title: "Downloaded to " + (folder.split("/").pop() || folder),
-              body: result.stdout.replace(/\n$/, "").split("/").pop(), level: "success" });
+            const folder = choose ? await pickFolder({ prompt: "Download here" }) : null;
+            if (choose && !folder) return;
+            const saved = await downloadFile(machine, source, folder, platform);
+            notify({ title: "Downloaded to " + saved.folder, body: saved.name, level: "success" });
           } catch (e) {
             notify({ title: "Download failed", body: String(e), level: "error", timeout: 8000 });
           } finally {

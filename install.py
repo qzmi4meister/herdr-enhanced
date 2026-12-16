@@ -18,7 +18,12 @@ FILES = [
 
 
 def herdr(home, *args):
-    cli = shutil.which("herdr-app") or Path.home() / ".local/bin/herdr-app"
+    cli = shutil.which("herdr-app")
+    if not cli and os.name == "nt":
+        local = Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData/Local")
+        cli = local / "Programs/herdr-app/herdr-app.exe"
+    elif not cli:
+        cli = Path.home() / ".local/bin/herdr-app"
     result = subprocess.run(
         [cli, *args], env=dict(os.environ, HERDR_APP_HOME=str(home)),
         capture_output=True, text=True, encoding="utf-8", timeout=15,
@@ -150,7 +155,8 @@ def install(home, check=False, update=False):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    default = os.environ.get("HERDR_APP_HOME") or Path.home() / ".config/herdr-app"
+    config = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
+    default = os.environ.get("HERDR_APP_HOME") or config / "herdr-app"
     parser.add_argument("--home", type=Path, default=default, help="Herdr profile directory")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--check", action="store_true", help="Report differences without writing")
