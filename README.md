@@ -1,101 +1,21 @@
 # Herdr Enhanced
 
-Расширение панели **Files** для [Herdr](https://herdr.dev/) на основе штатного
-мода `files` из версии 0.1.21. Установщик подключает расширение к раскладке
-на вашем компьютере. Тема, расположение и размеры панелей остаются вашими.
+Browse files on a remote Linux machine, preview Word documents and Excel
+workbooks, and save edits over SSH from the **Files** panel in
+[Herdr](https://herdr.dev/). The extension builds on the `files` mod shipped
+with Herdr 0.1.21. It keeps your theme, panel positions, and panel sizes.
 
-## Возможности
+## Quick start
 
-- Вставьте в адресную строку путь к каталогу, чтобы открыть его содержимое.
-  Путь к файлу откроет родительскую папку и выделит файл.
-- Поддерживаются относительные пути, `~/`, пробелы, кавычки и переносы строк при копировании.
-  Если имя неоднозначно, сначала проверяется вариант без переноса.
-- Кнопка ↑ открывает родительскую папку, ⌂ возвращает к рабочей папке терминала.
-- Удалённые текстовые файлы можно править прямо в Files. Для DOCX и XLSX есть
-  быстрый предпросмотр и кнопка **Edit ↗** для работы в офисном приложении.
-- Кнопка загрузки доступна в списке и предпросмотре.
-  Клик сохраняет файл в папку загрузок. Для выбора другой папки нажмите
-  **Alt** и кликните по кнопке (**⌥ Option** на Mac).
-  Если имя занято, новая копия получает номер.
+1. Install Python 3.9 or later on your computer. Start Herdr and select a
+   layout that includes the built-in **Files** panel.
+2. Connect to a Linux machine through Herdr over SSH. The remote machine needs
+   `sh` and `python3`. The mod uses Herdr Core (`herdr-core` or `hc`) to run
+   commands that read and save files and check Git status.
+3. Clone the repository or extract the [ZIP archive](https://github.com/qzmi4meister/herdr-enhanced/archive/refs/heads/main.zip).
+   Run the commands for your platform from the project directory.
 
-## Правка файлов по SSH
-
-**Дождитесь, пока Codex закончит генерацию файла.** Не редактируйте один файл
-одновременно с агентом или другим пользователем. Мод не проверяет конфликты,
-поэтому последняя запись заменяет содержимое файла на сервере.
-
-### Текст, YAML, JSON, Markdown, CSV и код
-
-Откройте удалённый файл, внесите изменения и нажмите **Save**, **⌘S** на Mac
-или **Ctrl+S** на Windows и Linux. Статус **Unsaved** означает, что правки пока
-только в редакторе. После **Syncing…** дождитесь **Synced**. При ошибке нажмите
-**Retry**. Несохранённые правки хранятся в памяти панели до её перезагрузки.
-
-Редактор рассчитан на UTF-8. Herdr читает текст до 1 МиБ. Предпросмотр длиннее
-400 000 символов обрезается и остаётся доступным только для чтения.
-CSV редактируется как текст. Локальные файлы по-прежнему открываются для чтения.
-
-### Офисные документы
-
-Files показывает абзацы и текст таблиц DOCX, а в XLSX — видимые листы и значения
-ячеек. Если сохранённого результата формулы нет, видна сама формула. Предпросмотр
-не пересчитывает формулы и не воспроизводит стили, диаграммы и разметку страниц.
-У таблиц есть предел в 12 листов, 150 строк и 30 столбцов на лист, а также
-ограничения на объём текста и размер XML. Для просмотра нужен только Python.
-
-1. Установите подходящий редактор и назначьте его стандартным приложением
-   для нужного расширения. Подойдут Microsoft Office, LibreOffice или ONLYOFFICE.
-   В Linux нужен также `xdg-open`.
-2. Нажмите **Edit ↗**. Мод откроет временную рабочую копию в системном приложении.
-   Помимо DOCX и XLSX так можно открыть DOC, XLS, ODT, ODS, PPT, PPTX и ODP.
-3. Когда появится **Watching saves**, правьте документ и сохраняйте его под тем же
-   именем в той же папке. Каждое сохранение запускает отправку на виртуалку.
-   Дождитесь **Synced**. Файл, созданный через «Сохранить как» по другому пути,
-   не отслеживается.
-4. Закройте документ в редакторе и нажмите **Finish** в Files. Мод проверит,
-   остались ли локальные правки, отправит их и удалит временную рабочую копию.
-   В одной панели одновременно отслеживается один офисный документ.
-
-При разрыве SSH не закрывайте Herdr и не меняйте раскладку. Восстановите
-соединение и нажмите **Retry**. Повторное скачивание вернёт только последнюю
-серверную версию. Отдельного хранилища для восстановления нет. Если завершить
-Herdr до **Finish**, синхронизация остановится и временный файл может остаться
-в системном каталоге временных файлов.
-
-Для сохранения нужны права записи в файл и его каталог на виртуалке.
-Мод передаёт данные частями и заменяет файл после завершения передачи.
-Биты прав доступа сохраняются. Замена создаёт новый файл, поэтому владелец,
-группа, расширенные атрибуты и связь с другими жёсткими ссылками могут измениться.
-
-## Совместимость
-
-Работа с удалёнными файлами рассчитана на удалённую Linux-машину с `sh` и `python3`.
-Настройте подключение по SSH в Herdr. Мод использует установленный Herdr Core
-(`herdr-core` или `hc`) и запускает команды для чтения и сохранения файлов, а также проверки статуса Git.
-
-| Компьютер | Локальный Python | Куда сохраняется файл |
-| --- | --- | --- |
-| macOS | `/usr/bin/python3` | `~/Downloads` |
-| Linux | `python3` в PATH | Папка из `xdg-user-dir DOWNLOAD` или `~/Downloads` |
-| Windows | `py -3`, `python` или `python3` в PATH | Системная папка «Загрузки», включая перенесённую на другой диск |
-
-На Windows недопустимые в имени символы заменяются на `_`, а зарезервированные
-имена получают префикс `_`. На macOS и Linux для публикации готового файла
-нужна папка с поддержкой жёстких ссылок. На одну передачу отводится около 9,5 минут.
-
-Проверено с Herdr 0.1.21 и Herdr Core 0.1.23 на Mac. На Linux проверен
-загрузчик с локальным Herdr Core. Для Windows проверены выбор команды Python,
-аргументы, обработка имён и вызов API папки загрузок с имитацией системных функций.
-На Mac проверены сохранение YAML, просмотр XLSX и синхронизация DOCX через
-TextEdit с удалённой Linux-машиной. Офисные приложения на Windows и Linux
-не проверены. Навигация по локальным дискам Windows и WSL не поддерживаются.
-
-## Установка
-
-Запустите Herdr и выберите раскладку со штатной панелью Files. Используйте
-Python 3.9 или новее. Выполните команды в корне проекта.
-
-### macOS и Linux
+### macOS and Linux
 
 ```sh
 export PATH="$HOME/.local/bin:$PATH"
@@ -110,35 +30,129 @@ herdr-app check .\mods\files-download
 py -3 install.py
 ```
 
-Если доступна только команда `python`, замените `py -3` на `python`.
-После установки Python перезапустите Herdr, чтобы он увидел изменения PATH.
+If only `python` is available, use it in place of `py -3`. Restart Herdr after
+installing Python so it picks up changes to `PATH`.
 
-Установщик определяет активную раскладку через `herdr-app status`.
-Если окно недоступно, он ищет последнюю выбранную раскладку в `shared.json`.
-Для другого профиля задайте `HERDR_APP_HOME` или передайте `--home` скрипту.
+## Browse and download files
 
-- **Встроенная раскладка.** Установщик вызывает `layout.clone` в запущенном Herdr.
-  Приложение создаёт и открывает копию с суффиксом `-files`, например `main-files`.
-  Штатная версия остаётся доступной. Если имя занято, установщик останавливается.
-- **Пользовательская раскладка.** Установщик сохраняет резервную копию JSON
-  и заменяет ссылки на мод `files` в блоках панели на `files-download`.
-  Настройки блоков, их идентификаторы и другие моды сохраняются.
-- **Раскладка без Files.** Установка прекращается до записи файлов. Переключитесь
-  на раскладку с панелью Files и повторите команду.
-- **Мод уже подключён.** Повторный запуск оставляет раскладку без изменений.
-  Это относится и к ранее установленной версии `main-download`.
+- Paste a folder path into the address bar to open the folder. Paste a file
+  path to open its parent folder and highlight the file.
+- The address bar accepts relative paths, `~/`, spaces, quotes, and paths
+  copied across line breaks. If a line break could represent a space, the
+  mod tries joining the lines without a space first.
+- Click **↑** to go up one level or **⌂** to return to the terminal's
+  working directory.
+- Click the download icon in the file list or preview to save a local copy.
+  Hold **Alt** while clicking (**⌥ Option** on macOS) to choose a folder.
+  If a file with the same name already exists, the mod adds a number to
+  the new filename.
 
-Путь к резервной копии выводится при установке. Она хранится рядом с каталогом
-профиля. Чтобы вернуть встроенную раскладку, выберите её в Herdr. Чтобы вернуть
-пользовательскую, восстановите её JSON из резервной копии. Если с тех пор вы
-меняли раскладку, можно вручную заменить только `"mod": "files-download"`
-на `"mod": "files"` в нужных блоках.
+## Edit files over SSH
 
-## Разработка и обновление
+> **Wait for Codex to finish generating the file before you edit it.**
+> Avoid editing the same file at the same time as another person or agent.
+> The mod does not check for conflicts. The last save overwrites the server copy.
 
-Исходники находятся в этом репозитории. Herdr читает установленную копию.
-Перед обновлением выберите раскладку, в которой используете мод. В Windows
-выполняйте команды Python через `py -3` вместо `python3`.
+### Text, YAML, JSON, Markdown, CSV, and source code
+
+Open a remote file, make your changes, then click **Save** or press **⌘S**
+on macOS or **Ctrl+S** on Windows and Linux.
+
+| Status | What it means |
+| --- | --- |
+| **Unsaved** | Your changes are still in the editor. Reloading the panel discards them. |
+| **Syncing…** | The mod is sending your changes to the remote machine. |
+| **Synced** | The remote machine has confirmed the save. |
+| **Not saved** or **Not synced** | Check the connection and permissions, then click **Retry**. |
+
+The editor expects UTF-8. Herdr reads up to 1 MiB of text. Previews longer
+than 400,000 characters are truncated and read-only. CSV files open as plain
+text. Local files remain read-only.
+
+### Office documents
+
+You can preview DOCX and XLSX files without installing an office suite.
+DOCX previews show paragraphs and text from tables. XLSX previews show
+visible worksheets and cell values. If a formula has no cached result,
+the preview shows the formula itself.
+
+The preview does not recalculate formulas or reproduce styles, charts, or page
+layout. It shows up to 12 worksheets, 150 rows per sheet, and 30 columns.
+Text length and XML size limits also apply.
+
+1. Choose a default application for the file type on your computer, such as
+   Microsoft Office, LibreOffice, or ONLYOFFICE. Linux also requires `xdg-open`.
+2. Click **Edit ↗** to open a temporary local copy in that application.
+   This works with DOCX, XLSX, DOC, XLS, ODT, ODS, PPT, PPTX, and ODP.
+3. When **Watching saves** appears, edit the document and save it under the
+   same name in the same folder. Each save triggers an upload. Wait for
+   **Synced**. The mod cannot track a copy saved to a different path.
+4. Close the document in the editor, then click **Finish** in Files. The mod
+   sends any remaining changes and removes the temporary working copy.
+   Each panel can track one open office document at a time.
+
+If SSH disconnects, keep Herdr open and stay in the same layout. Reconnect
+and click **Retry**. Downloading the file again retrieves only the last
+version saved on the server. There is no separate recovery store. Quitting
+Herdr before clicking **Finish** stops syncing and may leave the working
+copy in the system's temporary directory.
+
+### How saves work
+
+You need write access to both the remote file and its parent directory.
+The mod uploads data in chunks and replaces the file once the transfer
+finishes. It preserves the permission bits. Replacing the file creates
+a new inode, so ownership, group membership, extended attributes, and
+hard links may change.
+
+## Platform support
+
+| Local computer | Python command | Default download folder |
+| --- | --- | --- |
+| macOS | `/usr/bin/python3` | `~/Downloads` |
+| Linux | `python3` on `PATH` | The folder reported by `xdg-user-dir DOWNLOAD`, or `~/Downloads` |
+| Windows | `py -3`, `python`, or `python3` on `PATH` | The system Downloads folder, including folders redirected to another drive |
+
+On Windows, the mod replaces invalid filename characters with `_` and
+prefixes reserved names with `_`. On macOS and Linux, the destination
+folder must support hard links. Each transfer has a time limit of about
+9.5 minutes.
+
+- **macOS** — Tested with Herdr 0.1.21, Herdr Core 0.1.23, and a remote
+  Linux machine. Checks included saving YAML, previewing XLSX, and syncing
+  DOCX edits from TextEdit.
+- **Linux** — Tested the download helper with a local Herdr Core instance.
+- **Windows** — Tested Python command selection, arguments, filename handling,
+  and the Downloads folder API using simulated system calls. A full Windows
+  session has not been tested.
+
+Office applications on Windows and Linux have not been tested. Local Windows
+drive navigation and WSL are unsupported.
+
+## Layouts and backups
+
+The installer reads the active layout from `herdr-app status`. If the window
+is unavailable, it looks for the last selected layout in `shared.json`. To
+target a different profile, set `HERDR_APP_HOME` or pass `--home` to the installer.
+
+| Current layout | What the installer does |
+| --- | --- |
+| Built-in layout | Asks the running Herdr app to clone and select a layout such as `main-files`. The original stays available. Installation stops if the new name is taken. |
+| Custom layout | Backs up the JSON file and changes the panel references from `files` to `files-download`. Block settings, IDs, and other mods stay intact. |
+| Layout without Files | Stops before writing files. Select a layout with Files and run the installer again. |
+| Layout already using the mod | Leaves the layout unchanged. This includes the earlier `main-download` layout. |
+
+The installer prints the backup path. Backups sit next to the profile
+directory. To return to a built-in layout, select it in Herdr. To restore
+a custom layout, copy its JSON file back from the backup. If you have
+customized the layout since installing, you can instead change
+`"mod": "files-download"` back to `"mod": "files"` in the relevant blocks.
+
+## Development and updates
+
+Edit the source in this repository. Herdr runs the copy installed in your
+profile. Before updating, select the layout that uses the mod. On Windows,
+use `py -3` in place of `python3`.
 
 ```sh
 python3 -m unittest -v
@@ -148,10 +162,10 @@ python3 install.py --update
 herdr-app status
 ```
 
-`--check` ничего не записывает и возвращает код 1 при расхождениях.
-`--update` сохраняет заменяемые файлы в отдельной папке рядом с профилем.
-Herdr подхватывает изменения во время работы. После установки проверьте
-переход к файлу с пробелами в имени, предпросмотр и скачивание с удалённой машины.
+`--check` reports differences without writing files and exits with code 1
+if it finds any. `--update` backs up the files it replaces. Herdr reloads
+the mod while running. After updating, try navigating to a path with spaces,
+previewing a document, and downloading a remote file.
 
-В проект входят исходники мода, установщик, тесты и документация. Раскладки,
-темы, настройки SSH и состояние окон хранятся на каждом компьютере отдельно.
+The repository contains the mod, installer, tests, and documentation.
+Keep layouts, themes, SSH settings, and window state in your local profile.
