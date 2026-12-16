@@ -1,7 +1,9 @@
-// A lazy file browser for the focused pane's folder, with bounded read-only previews.
+// A lazy file browser for the focused pane's folder, with remote editing and bounded previews.
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, Editor, EditorState, Textarea, TextareaState, ScrollHandle } from "gpui-base";
-import { spaces, panes, focused, exec, readTextFile, watchFolder, theme, settings, window, props, appHome, pickFolder, notify } from "herdr";
+import { spaces, panes, focused, exec, readTextFile, watchFolder, theme, settings, window, props, pickFolder, notify } from "herdr";
+
+import { Documents, downloadFile } from "./documents.js";
 
 // The panels share data in one VM, but their host tasks belong to separate copies.
 const scans = globalThis[Symbol.for("herdr.repoStatus.v2")] ??= new Map();
@@ -148,31 +150,11 @@ async function directory(path, on, selected = "") {
   return out;
 }
 
-async function downloadFile(machine, source, folder, platform) {
-  const windows = platform === "windows";
-  const helper = appHome() + (windows ? "\\mods\\files-download\\download.py" : "/mods/files-download/download.py");
-  let python = platform === "macos" ? "/usr/bin/python3" : "python3";
-  if (windows) {
-    // Probe before transferring so a failed download never runs twice.
-    python = null;
-    for (const [command, ...flags] of [["py.exe", "-3"], ["python.exe"], ["python3.exe"]]) {
-      const probe = await exec(command, [...flags, "-I", "-X", "utf8", "-c",
-        "import sys; print(sys.executable)"], { timeout: 5000 }).catch(() => null);
-      if (probe?.code === 0 && probe.stdout.trim()) { python = probe.stdout.trim(); break; }
-    }
-    if (!python) throw new Error("Python 3 not found. Install Python and restart Herdr.");
-  }
-  const args = ["-I", "-X", "utf8", helper, machine, source];
-  if (folder) args.push(folder);
-  const result = await exec(python, args, { timeout: 600000 });
-  if (result.code !== 0) throw new Error(result.stderr.trim() || "Download failed");
-  return JSON.parse(result.stdout);
-}
-
 export default class Files extends View {
   init(_props, cx) {
     this.saved = new Map();
     this.downloads = new Set();
+    this.docs = new Documents();
     this.scroll = ScrollHandle.new();
     this.handle = cx.focus_handle();
     this.request = 0;
@@ -211,14 +193,14 @@ export default class Files extends View {
     cx.timer.every(500, cx => this.refreshIfDue(cx));
   }
 
-  resetAddress() {
+  resetAddress(moveCursor = true) {
     this.request++;
     this.pathError = null;
     this.addressText = this.selected ? under(this.root, this.selected) : this.root || "";
     if (this.address.value() !== this.addressText) {
       this.address.set_value(this.addressText);
       const end = this.addressText.length;
-      this.address.set_selected_range({ start: end, end });
+      if (moveCursor) this.address.set_selected_range({ start: end, end });
     }
   }
 
@@ -301,7 +283,7 @@ export default class Files extends View {
       const cwd = saved?.cwd ?? here.cwd;
       this.selected = saved?.selected || "";
       this.context = { key: next, cwd, on, dirtyAt: 0, reveal: true }; this.root = cwd; this.on = on; this.entries = new Map(); this.folders = new Set(saved?.folders);
-      if (!destination) { this.base = cwd; this.resetAddress(); }
+      if (!destination) { this.base = cwd; this.resetAddress(false); }
       this.pending = new Set(); this.marks = {}; this.show(null); this.error = null; this.limited = false;
       this.loading = false;
       if (saved?.file) this.show(saved.file, cx);
@@ -391,18 +373,29 @@ export default class Files extends View {
 
   show(path, cx) {
     this.code?.release(); this.code = null; this.file = path; this.fileError = null;
-    if (!path || !cx) return;
     const context = this.context, root = this.root, on = this.on;
+    const doc = this.docs.select(on, path && under(root, path));
+    if (!path || !cx) return;
+    if (doc?.office) {
+      cx.spawn(async cx => {
+        try { await this.docs.preview(doc); }
+        catch (e) { doc.error = String(e); }
+        finally { cx.notify(); }
+      });
+      return;
+    }
     cx.spawn(async cx => {
       try {
-        const text = await readTextFile(under(root, path), { on });
-        if (this.file !== path || !this.current(context)) return;
+        const text = doc?.value ?? await readTextFile(under(root, path), { on });
+        if (this.file !== path || this.docs.current !== doc || !this.current(context)) return;
         if (text === null) { this.fileError = "This file is no longer available"; return; }
         if (text.includes("\0")) { this.fileError = "Binary file · no text preview"; return; }
-        const t = theme(), ext = path.includes(".") ? path.split(".").pop() : "txt";
-        this.code = EditorState.new({ language: LANG[ext] ?? ext, readonly: true,
-          value: text.length > 400000 ? text.slice(0, 400000) + "\n… (file truncated)" : text,
+        const t = theme(), ext = path.includes(".") ? path.split(".").pop().toLowerCase() : "txt";
+        const editable = Boolean(doc && (doc.value !== undefined || (text.length <= 400000 && !text.includes("\uFFFD"))));
+        this.code = EditorState.new({ language: LANG[ext] ?? ext, readonly: !editable,
+          value: !editable && text.length > 400000 ? text.slice(0, 400000) + "\n… (file truncated)" : text,
           syntax: { keyword: t.ansi5, string: t.ansi2, comment: t.dim, function: t.ansi4, type: t.ansi3, number: t.ansi1, constant: t.ansi6 } });
+        if (editable) this.docs.bindText(doc, this.code, text);
       } catch { if (this.file === path && this.current(context)) this.fileError = "Cannot preview this file (binary, too large, or unreadable)"; }
       finally { cx.notify(); }
     });
@@ -427,7 +420,7 @@ export default class Files extends View {
           try {
             const folder = choose ? await pickFolder({ prompt: "Download here" }) : null;
             if (choose && !folder) return;
-            const saved = await downloadFile(machine, source, folder, platform);
+            const saved = await downloadFile(machine, source, folder);
             notify({ title: "Downloaded to " + saved.folder, body: saved.name, level: "success" });
           } catch (e) {
             notify({ title: "Download failed", body: String(e), level: "error", timeout: 8000 });
@@ -485,6 +478,11 @@ export default class Files extends View {
     const bare = props()?.bare === true;
     return v_flex().id("files").size_full().min_h(0).overflow_hidden().text_color(t.foreground).text_size(13)
       .track_focus(this.handle).on_key_down((e, cx) => {
+        if (!this.editing && this.code && this.docs.current?.original !== undefined &&
+            (e.keystroke === "cmd-s" || e.keystroke === "ctrl-s")) {
+          cx.stop_propagation();
+          this.docs.save(cx);
+        }
         if (e.key === "escape" && this.editing) {
           this.resetAddress(); this.address.blur(); cx.stop_propagation(); cx.notify();
         }
@@ -498,11 +496,12 @@ export default class Files extends View {
         .child(div().flex_1().min_w(0).truncate().text_right().text_size(bare ? 12.5 : 12).text_color(t.dim).child(this.file ?? this.root?.split(/[\\/]/).pop() ?? ""))
         .when(Boolean(this.on && this.file), el => el.child(this.downloadButton(this.file, t))))
       .child(this.addressBar(t))
+      .child(this.docs.status(t))
       .when(Boolean(this.pathError), el => el.child(div().flex_none().px(12).pb(6).text_size(12).text_color(t.ansi1).child(this.pathError)))
       .when(!this.file, el => el.child(v_flex().id("files-tree").flex_1().min_h(0).overflow_y_scrollbar().track_scroll(this.scroll).p(6).children(this.rows("", 0, [], t))
         .when(Boolean(this.error) || !this.entries.get("")?.length, el => el.child(div().p(8).text_size(12).text_color(t.dim).child(this.error || (this.loading ? "Loading files…" : this.root ? "No files" : "No folder"))))
         .when(this.limited, el => el.child(div().p(8).text_size(11).text_color(t.dim).child("File list limited to 500 entries per folder and 5,000 total")))))
-      .when(Boolean(this.file), el => el.child(this.code
+      .when(Boolean(this.file), el => el.child(this.docs.current?.office ? this.docs.officeView(t) : this.code
         ? Editor.new(this.code).font_family(font.font_family).text_size(font.font_size).flex_1().min_h(0)
         : div().p(12).text_color(t.dim).child(this.fileError || "Loading file…")));
   }

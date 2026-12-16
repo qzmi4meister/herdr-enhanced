@@ -12,7 +12,7 @@ MOD_NAME = "files-download"
 FILES = [
     Path("mods") / MOD_NAME / name for name in (
         "chevron-down.svg", "chevron-right.svg", "file.svg", "folder.svg",
-        "download.svg", "download.py", "main.js", "mod.json",
+        "download.svg", "download.py", "preview.py", "documents.py", "documents.js", "main.js", "mod.json",
     )
 ]
 
