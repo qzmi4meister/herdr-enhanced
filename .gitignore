@@ -6,7 +6,8 @@ __pycache__/
 .env
 .env.*
 # Local Herdr state and generated editor metadata
-/layouts/.state/
+/layouts/
+/themes/
 /mods/*/gpui-kit.d.ts
 /mods/*/jsconfig.json
 *.error

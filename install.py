@@ -1,20 +1,151 @@
-"""Install only the files owned by Herdr Enhanced into a local Herdr profile."""
+"""Install Herdr Enhanced into the current profile without distributing a layout."""
 import argparse
+import json
 import os
 from pathlib import Path
 import shutil
+import subprocess
 import tempfile
 
 ROOT = Path(__file__).resolve().parent
-MOD = Path("mods/files-download")
+MOD_NAME = "files-download"
 FILES = [
-    *(MOD / name for name in (
+    Path("mods") / MOD_NAME / name for name in (
         "chevron-down.svg", "chevron-right.svg", "file.svg", "folder.svg",
         "download.svg", "download.py", "main.js", "mod.json",
-    )),
-    Path("themes/iterm2-default.json"),
-    Path("layouts/main-download.json"),
+    )
 ]
+
+
+def herdr(home, *args):
+    cli = shutil.which("herdr-app") or Path.home() / ".local/bin/herdr-app"
+    result = subprocess.run(
+        [cli, *args], env=dict(os.environ, HERDR_APP_HOME=str(home)),
+        capture_output=True, text=True, encoding="utf-8", timeout=15,
+    )
+    if result.returncode:
+        raise RuntimeError(result.stderr.strip() or result.stdout.strip() or "Herdr is not running")
+    return json.loads(result.stdout)
+
+
+def active_layout(home):
+    try:
+        return herdr(home, "status").get("layout")
+    except (FileNotFoundError, RuntimeError):
+        saved = home / "shared.json"
+        if saved.is_file():
+            name = json.loads(saved.read_bytes()).get("layout")
+            if name:
+                print("Using last selected layout from shared.json")
+                return name
+        raise RuntimeError("Start Herdr and select a layout with a Files panel.")
+
+
+def target_path(home, rel):
+    target = home / rel
+    if target.is_symlink() or home not in target.resolve().parents:
+        raise ValueError(f"Unsafe destination: {rel}")
+    if target.exists() and not target.is_file():
+        raise ValueError(f"Expected a file at {rel}")
+    return target
+
+
+def panel_refs(node):
+    """Only visit layout structure. Props and command arguments belong to other mods."""
+    if isinstance(node, list):
+        for item in node:
+            yield from panel_refs(item)
+    elif isinstance(node, dict):
+        content = node.get("content")
+        if isinstance(content, dict) and content.get("mod") in ("files", MOD_NAME):
+            yield content
+        for key in ("children", "floating", "header", "pane", "content"):
+            yield from panel_refs(node.get(key))
+
+
+def read_layout(home, name):
+    if not isinstance(name, str) or not name or any(c in name for c in "/\\:"):
+        raise ValueError("Invalid layout name")
+    path = target_path(home, Path("layouts") / (name + ".json"))
+    original = path.read_bytes()
+    layout = json.loads(original)
+    refs = list(panel_refs(layout))
+    if not refs:
+        raise ValueError(f"Layout '{name}' has no Files panel. Select a layout with Files first.")
+    if all(ref["mod"] == MOD_NAME for ref in refs):
+        return path, original, None
+    for ref in refs:
+        ref["mod"] = MOD_NAME
+    return path, original, (json.dumps(layout, ensure_ascii=False, indent=2) + "\n").encode()
+
+
+def write_file(path, data):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=path.parent, prefix=".install-") as tmp:
+        staged = Path(tmp) / path.name
+        staged.write_bytes(data)
+        if path.exists():
+            shutil.copymode(path, staged)
+        staged.replace(path)
+
+
+def install(home, check=False, update=False):
+    if home == ROOT or not (home / "layouts").is_dir():
+        raise ValueError("Choose an initialized Herdr profile with --home")
+    name = active_layout(home)
+    path, original, patched = read_layout(home, name)
+    print(f"Layout: {name}")
+    changed = {}
+    for rel in FILES:
+        target = target_path(home, rel)
+        data = (ROOT / rel).read_bytes()
+        if not target.exists() or target.read_bytes() != data:
+            print(f"{'Changed' if target.exists() else 'Missing'}  {rel}")
+            changed[target] = data
+    if patched is not None:
+        print(f"Connect Files to {MOD_NAME}")
+    elif not changed:
+        print("Files is connected and all mod files match")
+        return 0
+    if check:
+        return 1
+
+    existing = [target for target in changed if target.exists()]
+    if existing and not update:
+        raise ValueError("Existing mod files differ. Review them before using --update.")
+    clone_name = None
+    if patched is not None:
+        # Unknown profiles are treated as read-only, just like bundled layouts.
+        manifest = home / "installed.json"
+        bundled = json.loads(manifest.read_bytes()) if manifest.is_file() else {}
+        known = {k[7:] for k in bundled if k.startswith("layout:")}
+        if not known or name in known or name in ("main", "terminals", "win98"):
+            clone_name = name + "-files"
+            if (home / "layouts" / (clone_name + ".json")).exists():
+                raise ValueError(f"Layout '{clone_name}' already exists. Select it in Herdr and retry.")
+        existing.append(path)
+    if existing:
+        backup = Path(tempfile.mkdtemp(prefix="herdr-enhanced-backup-", dir=home.parent))
+        print(f"Backup: {backup}")
+        for src in existing:
+            dst = backup / src.relative_to(home)
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(src, dst)
+
+    if clone_name:
+        # Only the app can carry over saved panel sizes, theme choices and layout options.
+        herdr(home, "do", "layout.clone", json.dumps({"name": name, "as": clone_name}))
+        print(f"Herdr created and selected {clone_name}")
+        path, original, patched = read_layout(home, clone_name)
+
+    for target, data in changed.items():
+        write_file(target, data)
+    if patched is not None:
+        if path.read_bytes() != original:
+            raise RuntimeError("Layout changed during installation. Run the installer again.")
+        write_file(path, patched)
+    print(f"Installed {MOD_NAME} for {path.stem}")
+    return 0
 
 
 def main():
@@ -23,42 +154,12 @@ def main():
     parser.add_argument("--home", type=Path, default=default, help="Herdr profile directory")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--check", action="store_true", help="Report differences without writing")
-    mode.add_argument("--update", action="store_true", help="Back up and replace changed files")
+    mode.add_argument("--update", action="store_true", help="Back up and replace changed mod files")
     args = parser.parse_args()
-    home = args.home.expanduser().resolve()
-    if not (home / "layouts/main.json").is_file() or home == ROOT:
-        parser.error("Choose an initialized Herdr profile with --home")
-    changed = []
-    for rel in FILES:
-        target = home / rel
-        if target.is_symlink() or home not in target.resolve().parents:
-            parser.error(f"Refusing a linked destination outside the profile or a linked file: {rel}")
-        if not target.is_file() or target.read_bytes() != (ROOT / rel).read_bytes():
-            print(f"{'Changed' if target.exists() else 'Missing'}  {rel}")
-            changed.append(rel)
-    if not changed:
-        print(f"All {len(FILES)} files match {home}")
-        return 0
-    if args.check:
-        return 1
-    existing = [rel for rel in changed if (home / rel).exists()]
-    if existing:
-        if not args.update:
-            parser.error("Existing files differ. Review them before using --update.")
-        backup = Path(tempfile.mkdtemp(prefix="herdr-enhanced-backup-", dir=home.parent))
-        print(f"Backup: {backup}")
-        for rel in existing:
-            (backup / rel).parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(home / rel, backup / rel)
-    for rel in changed:
-        target = home / rel
-        target.parent.mkdir(parents=True, exist_ok=True)
-        with tempfile.TemporaryDirectory(dir=target.parent, prefix=".install-") as tmp:
-            staged = Path(tmp) / rel.name
-            shutil.copyfile(ROOT / rel, staged)
-            staged.replace(target)
-    print(f"Installed {len(changed)} files in {home}")
-    return 0
+    try:
+        return install(args.home.expanduser().resolve(), args.check, args.update)
+    except (OSError, ValueError, RuntimeError, subprocess.TimeoutExpired) as error:
+        parser.error(str(error))
 
 
 if __name__ == "__main__":
