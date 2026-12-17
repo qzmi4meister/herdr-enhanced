@@ -49,9 +49,16 @@ Use `python3 install.py --check` to verify the installation.
 
 Select text with the mouse, right-click in the same terminal, then choose
 **Copy**. Herdr copies the selection to your computer's clipboard, including
-when you work over SSH. **Copy** stays disabled until you select text.
+when you work over SSH. In a regular shell, **Copy** is disabled until you
+select text.
 
-If a program handles mouse input, hold **Shift** while selecting text.
+Codex CLI handles mouse selections inside its transcript and input box.
+**Copy** stays available in Codex because Herdr cannot see those selections.
+If Herdr has a selection, the menu copies it directly. Otherwise it sends
+**Ctrl+Insert** to the clicked Codex session to copy its selection.
+
+If a program handles mouse input, hold **Shift** while selecting text to
+use Herdr's own selection.
 Use **Shift + right-click** if the pane sends right-clicks to the program.
 The extension keeps your existing keyboard shortcuts and copy-on-select setting.
 

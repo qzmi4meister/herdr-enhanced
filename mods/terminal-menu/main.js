@@ -2,12 +2,26 @@ import { View, div, svg } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { closeOverlay, focused, keys, panes, props, run, terminals, theme, window } from "herdr";
 
+function focusedTarget(target) {
+  const f = focused();
+  return f && (f.shown ?? f.terminal) === target.terminal && (!f.pane || f.pane === target.pane) ? f : null;
+}
+
+function copyAction(target, term, pane) {
+  if (term?.selection || focusedTarget(target)?.selection) return "terminal.copy";
+  // Codex draws its own selection. Herdr cannot see it, but Codex accepts Ctrl+Insert
+  // for copy without the interrupt behavior of Ctrl+C.
+  if (term && (term.program?.key === "codex" ||
+      (pane?.terminal === target.terminal && pane.app === "codex"))) return "terminal.send_key";
+  return null;
+}
+
 function commands(target) {
   const all = terminals();
   const term = all.find(t => t.address === target.terminal);
   const pane = panes().find(p => p.pane === target.pane);
   const rows = [
-    { label: "Copy", action: "terminal.copy", icon: "files", disabled: !term?.selection },
+    { label: "Copy", action: "terminal.copy", icon: "files", disabled: !copyAction(target, term, pane) },
   ];
   if (pane) {
     const args = { pane: pane.pane };
@@ -47,16 +61,19 @@ function shortcut(row, bindings) {
 
 function copyTarget(target, overlay, cx) {
   // terminal.copy operates on the focused view. A right-click alone does not focus a split.
-  const matches = () => {
-    const f = focused();
-    return f && (f.shown ?? f.terminal) === target.terminal && (!f.pane || f.pane === target.pane);
-  };
+  const pane = panes().find(p => p.pane === target.pane);
+  const term = terminals().find(t => t.address === target.terminal);
+  const action = copyAction(target, term, pane);
+  if (!action) return closeOverlay(overlay);
+  if (action === "terminal.send_key") {
+    run(action, { terminal: target.terminal, keys: "ctrl-insert" });
+    return closeOverlay(overlay);
+  }
   const finish = () => {
-    if (matches() && focused().selection) run("terminal.copy");
+    if (focusedTarget(target)) run("terminal.copy");
     closeOverlay(overlay);
   };
-  if (matches()) return finish();
-  const pane = panes().find(p => p.pane === target.pane);
+  if (focusedTarget(target)) return finish();
   if (pane && pane.terminal !== target.terminal) return closeOverlay(overlay);
   run("pane.focus", pane ? { pane: pane.pane } : { terminal: target.terminal });
   cx.timer.after(40, finish);
