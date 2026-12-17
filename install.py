@@ -10,6 +10,8 @@ import time
 
 ROOT = Path(__file__).resolve().parent
 MOD_NAME = "files-download"
+MENU_NAME = "terminal-menu"
+MENU_FILES = [Path("mods") / MENU_NAME / name for name in ("main.js", "mod.json")]
 FILES = [
     Path("mods") / MOD_NAME / name for name in (
         "chevron-down.svg", "chevron-right.svg", "file.svg", "folder.svg",
@@ -104,10 +106,14 @@ def read_layout(home, name):
     original = path.read_bytes()
     layout = json.loads(original)
     refs = list(panel_refs(layout))
-    if not refs:
-        return None, original, None
-    if all(ref["mod"] == MOD_NAME for ref in refs):
+    menu = layout.get("terminal_menu")
+    if menu not in (None, "menu", MENU_NAME):
+        print(f"Keeping custom terminal menu '{menu}'.")
+    add_menu = menu in (None, "menu")
+    if not add_menu and all(ref["mod"] == MOD_NAME for ref in refs):
         return path, original, None
+    if add_menu:
+        layout["terminal_menu"] = MENU_NAME
     for ref in refs:
         ref["mod"] = MOD_NAME
     return path, original, (json.dumps(layout, ensure_ascii=False, indent=2) + "\n").encode()
@@ -131,7 +137,7 @@ def install(home, check=False, update=False, palette_only=False):
         name = active_layout(home, check)
         path, original, patched = read_layout(home, name)
     changed = {}
-    for rel in FILES:
+    for rel in FILES + ([] if palette_only else MENU_FILES):
         target = target_path(home, rel)
         data = (ROOT / rel).read_bytes()
         if not target.exists() or target.read_bytes() != data:
@@ -139,13 +145,13 @@ def install(home, check=False, update=False, palette_only=False):
                 print(f"{'Changed' if target.exists() else 'Missing'}  {rel}")
             changed[target] = data
     if patched is None and not changed:
-        print("Files is connected and all mod files match" if path else "All mod files match")
+        print("All installed files match")
         if not path and not check:
             print("Choose 'Open Enhanced Files' in the command palette.")
         return 0
     if check:
         if patched is not None:
-            print(f"Connect Files to {MOD_NAME}")
+            print("Layout needs an update")
         return 1
 
     existing = [target for target in changed if target.exists()]
@@ -162,8 +168,11 @@ def install(home, check=False, update=False, palette_only=False):
             clone = target_path(home, Path("layouts") / (clone_name + ".json"))
             if clone.exists():
                 path, original, patched = read_layout(home, clone_name)
-                source = json.loads(original).get("cloned_from") or {}
-                if path is None or patched is not None or source.get("name") != name:
+                layout = json.loads(original)
+                source = layout.get("cloned_from") or {}
+                enhanced = layout.get("terminal_menu") == MENU_NAME or any(
+                    ref["mod"] == MOD_NAME for ref in panel_refs(layout))
+                if not enhanced or source.get("name") != name:
                     raise ValueError(f"Layout '{clone_name}' already exists. Select it in Herdr and retry.")
                 herdr(home, "do", "layout.switch", json.dumps({"name": clone_name}))
                 clone_name = None
@@ -179,7 +188,7 @@ def install(home, check=False, update=False, palette_only=False):
 
     if clone_name:
         # Only the app can carry over saved panel sizes, theme choices and layout options.
-        print("Connecting the Files panel...", flush=True)
+        print("Connecting Herdr Enhanced...", flush=True)
         herdr(home, "do", "layout.clone", json.dumps({"name": name, "as": clone_name}))
         path, original, patched = read_layout(home, clone_name)
 
@@ -189,7 +198,7 @@ def install(home, check=False, update=False, palette_only=False):
         if path.read_bytes() != original:
             raise RuntimeError("Layout changed during installation. Run the installer again.")
         write_file(path, patched)
-    print("Installed Enhanced Files in the Files panel" if path else
+    print("Installed Herdr Enhanced" if path else
           "Installed. Choose 'Open Enhanced Files' in the command palette.")
     return 0
 

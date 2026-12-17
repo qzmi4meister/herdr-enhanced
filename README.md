@@ -45,6 +45,16 @@ Git checkout, run `git pull --ff-only` and then `python3 install.py --update`
 (`py -3 install.py --update` on Windows). The installer backs up changed files.
 Use `python3 install.py --check` to verify the installation.
 
+## Copy text from a terminal
+
+Select text with the mouse, right-click in the same terminal, then choose
+**Copy**. Herdr copies the selection to your computer's clipboard, including
+when you work over SSH. **Copy** stays disabled until you select text.
+
+If a program handles mouse input, hold **Shift** while selecting text.
+Use **Shift + right-click** if the pane sends right-clicks to the program.
+The extension keeps your existing keyboard shortcuts and copy-on-select setting.
+
 ## Browse and download files
 
 - Paste a folder path into the address bar to open the folder. Paste a file
@@ -135,6 +145,7 @@ folder must support hard links. Each transfer has a time limit of about
   DOCX edits from TextEdit.
 - **Linux** — Tested automatic startup, installation, switching layouts and
   opening the floating window with Herdr 0.1.21 on a virtual X11 display.
+  Verified clipboard contents after copying from a split with copy-on-select disabled.
   Also tested the download helper with a local Herdr Core instance.
 - **Windows** — Tested Python command selection, arguments, filename handling,
   and the Downloads folder API using simulated system calls. A full Windows
@@ -146,11 +157,14 @@ drive navigation and WSL are unsupported.
 ## Layouts and backups
 
 Herdr restores its built-in files at startup. The installer asks Herdr for
-the active layout and connects just that panel. The command palette entry
-works across all layouts in the profile.
+the active layout and connects the Files panel and the terminal menu there.
+The command palette entry works across all layouts in the profile.
+If you already use a custom terminal menu, the installer keeps it and skips
+adding **Copy**.
 
 To leave all layouts untouched, use `python3 install.py --palette-only`.
-This mode also works while Herdr is closed. It keeps existing panel connections.
+This mode also works while Herdr is closed. It keeps existing panel connections
+and skips the terminal menu.
 To target a different profile, set `HERDR_APP_HOME` or pass `--home`.
 If the app cannot start, open it on your desktop and run `herdr-app status`
 in the same terminal to check the connection. On Linux, check that the terminal
@@ -159,15 +173,17 @@ and desktop use the same `XDG_CONFIG_HOME`.
 | Current layout | What the installer does |
 | --- | --- |
 | Built-in layout | Asks Herdr to copy the layout and its saved settings, then selects the copy. Reuses an existing connected copy such as `main-files`. Leaves the original intact and stops if an unrelated layout has that name. |
-| Custom layout | Backs up the JSON file and changes the panel references from `files` to `files-download`. Block settings, IDs, and other mods stay intact. |
-| Layout without Files | Installs the command palette entry and leaves the layout untouched. |
-| Layout already using the mod | Leaves the layout unchanged. This includes the earlier `main-download` layout. |
+| Custom layout | Backs up the JSON file, updates the Files panel and connects the enhanced menu if you use the default menu. Block settings and IDs stay intact. |
+| Layout without Files | Connects the terminal menu. Open Enhanced Files from the command palette. |
+| Layout already using the mod | Keeps the Files panel and adds the terminal menu if needed, including on the earlier `main-download` layout. |
 
 When replacing existing files, the installer prints the backup path. Backups sit next to the profile
 directory. To return to a built-in layout, select it in Herdr. To restore
 a custom layout, copy its JSON file back from the backup. If you have
 customized the layout since installing, you can instead change
 `"mod": "files-download"` back to `"mod": "files"` in the relevant blocks.
+To restore the default menu, remove `"terminal_menu": "terminal-menu"` from
+the layout root.
 
 ## Development
 
@@ -178,6 +194,7 @@ use `py -3` in place of `python3`.
 ```sh
 python3 -m unittest -v
 herdr-app check "$PWD/mods/files-download"
+herdr-app check "$PWD/mods/terminal-menu"
 python3 install.py --check
 python3 install.py --update
 herdr-app status
@@ -192,5 +209,5 @@ if it finds any. `--update` backs up the files it replaces. Herdr reloads
 the mod while running. After updating, try navigating to a path with spaces,
 previewing a document, and downloading a remote file.
 
-The repository contains the mod, installer, tests, and documentation.
+The repository contains both mods, the installer, tests, and documentation.
 Keep layouts, themes, SSH settings, and window state in your local profile.

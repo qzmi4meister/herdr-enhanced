@@ -49,6 +49,7 @@ class ProfileTests(unittest.TestCase):
         self.assertFalse((self.home / "mods").exists())
         self.assertEqual(self.run_install(), 0)
         self.assertEqual((self.backups()[0] / "layouts/personal.json").read_bytes(), before)
+        self.original["terminal_menu"] = install.MENU_NAME
         self.original["children"][0]["content"]["mod"] = install.MOD_NAME
         self.original["floating"][0]["content"]["mod"] = install.MOD_NAME
         self.assertEqual(json.loads(self.layout.read_bytes()), self.original)
@@ -73,6 +74,7 @@ class ProfileTests(unittest.TestCase):
         self.assertEqual(self.run_install(), 0)
         clone = json.loads((self.layouts / "main-files.json").read_bytes())
         self.assertEqual(clone["cloned_from"]["name"], "main")
+        self.assertEqual(clone["terminal_menu"], install.MENU_NAME)
         self.assertEqual(clone["children"][0]["content"]["mod"], install.MOD_NAME)
         self.assertEqual(stock.read_bytes(), self.layout.read_bytes())
 
@@ -85,14 +87,31 @@ class ProfileTests(unittest.TestCase):
         entry = manifest["palette"][0]
         self.assertEqual(entry["command"], "mod.open")
         self.assertEqual(entry["args"]["name"], install.MOD_NAME)
-        self.assertEqual(self.layout.read_bytes(), before)
-        self.assertFalse(self.backups())
+        expected = dict(json.loads(before), terminal_menu=install.MENU_NAME)
+        self.assertEqual(json.loads(self.layout.read_bytes()), expected)
+        self.assertEqual((self.backups()[0] / "layouts/personal.json").read_bytes(), before)
+
+    def test_existing_custom_menu_is_preserved(self):
+        self.original["terminal_menu"] = "my-own-menu"
+        self.layout.write_text(json.dumps(self.original))
+        self.assertEqual(self.run_install(), 0)
+        self.assertEqual(json.loads(self.layout.read_bytes())["terminal_menu"], "my-own-menu")
+        self.assertEqual(self.run_install(check=True), 0)
+
+    def test_install_menu_on_existing_files_layout(self):
+        self.layout.write_text('{"terminal_menu":"menu","content":{"mod":"files-download"}}')
+        self.assertEqual(self.run_install(), 0)
+        self.assertEqual(json.loads(self.layout.read_bytes())["terminal_menu"], install.MENU_NAME)
+        for rel in install.MENU_FILES:
+            self.assertEqual((self.home / rel).read_bytes(), (install.ROOT / rel).read_bytes())
+        self.assertEqual(self.run_install(check=True), 0)
 
     def test_palette_only_leaves_layout_and_window_alone(self):
         before = self.layout.read_bytes()
         self.assertEqual(self.run_install(palette_only=True), 0)
         self.assertEqual(self.run_install(palette_only=True, check=True), 0)
         self.cli.assert_not_called()
+        self.assertFalse((self.home / "mods" / install.MENU_NAME).exists())
         self.assertEqual(self.layout.read_bytes(), before)
         self.assertFalse(self.backups())
         self.assertEqual(self.run_install(), 0)
@@ -153,8 +172,10 @@ class ProfileTests(unittest.TestCase):
         before = occupied.read_bytes()
         self.assertEqual(self.run_install(), 0)
         self.cli.assert_called_with(self.home, "do", "layout.switch", json.dumps({"name": "main-files"}))
-        self.assertEqual(occupied.read_bytes(), before)
-        self.assertFalse(self.backups())
+        self.assertEqual(json.loads(occupied.read_bytes()), dict(json.loads(before), terminal_menu=install.MENU_NAME))
+        self.assertEqual((self.backups()[0] / "layouts/main-files.json").read_bytes(), before)
+        self.assertEqual(self.run_install(), 0)
+        self.assertEqual(len(self.backups()), 1)
 
     def test_existing_clone_is_not_overwritten(self):
         self.cli.return_value = {"layout": "main"}
