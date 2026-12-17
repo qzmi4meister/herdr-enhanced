@@ -78,10 +78,25 @@ class ProfileTests(unittest.TestCase):
 
     def test_no_files_panel(self):
         self.layout.write_text('{"type":"block","content":{"mod":"other"}}')
-        with self.assertRaisesRegex(ValueError, "no Files panel"):
-            self.run_install()
-        self.assertFalse((self.home / "mods").exists())
+        before = self.layout.read_bytes()
+        self.assertEqual(self.run_install(), 0)
+        self.assertEqual(self.run_install(check=True), 0)
+        manifest = json.loads((self.home / "mods/files-download/mod.json").read_bytes())
+        entry = manifest["palette"][0]
+        self.assertEqual(entry["command"], "mod.open")
+        self.assertEqual(entry["args"]["name"], install.MOD_NAME)
+        self.assertEqual(self.layout.read_bytes(), before)
         self.assertFalse(self.backups())
+
+    def test_palette_only_leaves_layout_and_window_alone(self):
+        before = self.layout.read_bytes()
+        self.assertEqual(self.run_install(palette_only=True), 0)
+        self.assertEqual(self.run_install(palette_only=True, check=True), 0)
+        self.cli.assert_not_called()
+        self.assertEqual(self.layout.read_bytes(), before)
+        self.assertFalse(self.backups())
+        self.assertEqual(self.run_install(), 0)
+        self.assertNotEqual(self.layout.read_bytes(), before)
 
     def test_update_only_touches_mod(self):
         self.run_install()
@@ -101,19 +116,45 @@ class ProfileTests(unittest.TestCase):
         self.assertEqual(self.run_install(), 0)
         self.assertEqual(self.run_install(check=True), 0)
 
-    def test_offline_bundled_layout_stops_before_backup(self):
+    @patch("install.time.sleep")
+    @patch("install.subprocess.Popen")
+    def test_autostart_uses_live_layout(self, launch, sleep):
+        self.cli.side_effect = [RuntimeError("no Herdr window"), RuntimeError("no Herdr window"),
+                                {"layout": "personal"}]
+        launch.return_value.poll.return_value = None
+        (self.home / "shared.json").write_text('{"layout":"stale"}')
+        self.assertEqual(self.run_install(), 0)
+        launch.assert_called_once()
+        self.assertEqual(launch.call_args.kwargs["env"]["HERDR_APP_HOME"], str(self.home))
+        self.assertIn(install.MOD_NAME, self.layout.read_text())
+
+    @patch("install.time.sleep")
+    @patch("install.subprocess.Popen")
+    def test_offline_bundled_layout_stops_before_backup(self, launch, sleep):
+        launch.return_value.poll.return_value = 1
         self.layout.rename(self.layouts / "main.json")
         (self.home / "shared.json").write_text('{"layout":"main"}')
         self.cli.side_effect = RuntimeError("no Herdr window")
         self.assertEqual(self.run_install(check=True), 1)
-        self.cli.reset_mock()
-        with self.assertRaisesRegex(RuntimeError, "herdr-app status.*no Herdr window"):
+        launch.assert_not_called()
+        with self.assertRaisesRegex(RuntimeError, "Could not open Herdr"):
             self.run_install()
-        self.cli.assert_called_once_with(self.home, "status")
+        launch.assert_called_once()
         self.assertFalse(self.backups())
         self.assertFalse((self.home / "mods").exists())
         self.assertFalse((self.layouts / "main-files.json").exists())
         self.assertEqual(json.loads((self.layouts / "main.json").read_bytes()), self.original)
+
+    def test_existing_enhanced_clone_is_reused(self):
+        self.cli.return_value = {"layout": "main"}
+        self.layout.rename(self.layouts / "main.json")
+        occupied = self.layouts / "main-files.json"
+        occupied.write_text('{"cloned_from":{"name":"main"},"content":{"mod":"files-download"}}')
+        before = occupied.read_bytes()
+        self.assertEqual(self.run_install(), 0)
+        self.cli.assert_called_with(self.home, "do", "layout.switch", json.dumps({"name": "main-files"}))
+        self.assertEqual(occupied.read_bytes(), before)
+        self.assertFalse(self.backups())
 
     def test_existing_clone_is_not_overwritten(self):
         self.cli.return_value = {"layout": "main"}

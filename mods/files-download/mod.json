@@ -1,5 +1,14 @@
 {
   "place": "none",
+  "palette": [
+    {
+      "title": "Open Enhanced Files",
+      "command": "mod.open",
+      "args": { "name": "files-download" },
+      "words": "browse download preview SSH"
+    }
+  ],
+  "overlay": { "kind": "window", "width": 760, "height": 0.8, "frame": "none" },
   "cloned_from": {
     "name": "files",
     "version": "0.1.21"

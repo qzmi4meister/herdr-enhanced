@@ -7,45 +7,43 @@ with Herdr 0.1.21. It keeps your theme, panel positions, and panel sizes.
 
 ## Quick start
 
-1. Install Python 3.9 or later on your computer. Start Herdr and select a
-   layout that includes the built-in **Files** panel. Keep the window open
-   throughout installation. Run the installer on the computer running the
-   Herdr desktop app, in a local terminal under the same user account.
-2. Connect to a Linux machine through Herdr over SSH. The remote machine needs
-   `sh` and `python3`. The mod uses Herdr Core (`herdr-core` or `hc`) to run
-   commands that read and save files and check Git status.
-3. Clone the repository or extract the [ZIP archive](https://github.com/qzmi4meister/herdr-enhanced/archive/refs/heads/main.zip).
-   Run the commands for your platform from the project directory.
+Install Python 3.9 or later and complete Herdr's initial setup once. Clone
+this repository or extract the [ZIP archive](https://github.com/qzmi4meister/herdr-enhanced/archive/refs/heads/main.zip).
+In a local terminal on the computer running the Herdr desktop app, run one
+command from the project directory.
 
-### macOS and Linux
+**macOS and Linux**
 
 ```sh
-export PATH="$HOME/.local/bin:$PATH"
-herdr-app status
 python3 install.py
 ```
 
-### Windows PowerShell
+**Windows PowerShell**
 
 ```powershell
-herdr-app status
 py -3 install.py
 ```
 
-If only `python` is available, use it in place of `py -3`. Restart Herdr after
-installing Python so it picks up changes to `PATH`.
+If only `python` is available on Windows, use `python install.py`.
 
-### Verify the installation
+The installer opens Herdr if needed and connects the current **Files** panel
+automatically. Start browsing in that panel as usual.
 
-`herdr-app status` should show your current layout. If it cannot reach the
-window, open Herdr on the same desktop and check that the app and the terminal
-use the same profile (`HERDR_APP_HOME`). On Linux, also check `XDG_CONFIG_HOME`.
-Retry the installer once the status command works.
+In any layout, you can also press **⌘ Shift P** on macOS or **Ctrl Shift P**
+on Linux and Windows and choose **Open Enhanced Files**. This opens a floating
+window over your workspace. Use **×** to close it. Save text edits and finish
+Office sync before closing. If your layout has no Files panel, use this window.
 
-For the default `main` layout, look for `Installed files-download for main-files`.
-If a previous attempt already created `main-files`, select it in Herdr and
-run the installer again. Use `python3 install.py --check` to verify the files
-and panel connection. A backup path alone does not confirm installation.
+To browse a remote machine, connect through Herdr over SSH. The remote Linux
+machine needs `sh` and `python3`. The mod uses Herdr Core (`herdr-core` or
+`hc`) to read and save files and check Git status.
+
+### Updates
+
+If you installed an earlier version, finish any edits first. From your local
+Git checkout, run `git pull --ff-only` and then `python3 install.py --update`
+(`py -3 install.py --update` on Windows). The installer backs up changed files.
+Use `python3 install.py --check` to verify the installation.
 
 ## Browse and download files
 
@@ -135,7 +133,9 @@ folder must support hard links. Each transfer has a time limit of about
 - **macOS** — Tested with Herdr 0.1.21, Herdr Core 0.1.23, and a remote
   Linux machine. Checks included saving YAML, previewing XLSX, and syncing
   DOCX edits from TextEdit.
-- **Linux** — Tested the download helper with a local Herdr Core instance.
+- **Linux** — Tested automatic startup, installation, switching layouts and
+  opening the floating window with Herdr 0.1.21 on a virtual X11 display.
+  Also tested the download helper with a local Herdr Core instance.
 - **Windows** — Tested Python command selection, arguments, filename handling,
   and the Downloads folder API using simulated system calls. A full Windows
   session has not been tested.
@@ -145,24 +145,31 @@ drive navigation and WSL are unsupported.
 
 ## Layouts and backups
 
-The installer reads the active layout from `herdr-app status`. If the window
-is unavailable, it looks for the last selected layout in `shared.json`. To
-target a different profile, set `HERDR_APP_HOME` or pass `--home` to the installer.
+Herdr restores its built-in files at startup. The installer asks Herdr for
+the active layout and connects just that panel. The command palette entry
+works across all layouts in the profile.
+
+To leave all layouts untouched, use `python3 install.py --palette-only`.
+This mode also works while Herdr is closed. It keeps existing panel connections.
+To target a different profile, set `HERDR_APP_HOME` or pass `--home`.
+If the app cannot start, open it on your desktop and run `herdr-app status`
+in the same terminal to check the connection. On Linux, check that the terminal
+and desktop use the same `XDG_CONFIG_HOME`.
 
 | Current layout | What the installer does |
 | --- | --- |
-| Built-in layout | Asks the running Herdr app to clone and select a layout such as `main-files`. The original stays available. Installation stops if the new name is taken. |
+| Built-in layout | Asks Herdr to copy the layout and its saved settings, then selects the copy. Reuses an existing connected copy such as `main-files`. Leaves the original intact and stops if an unrelated layout has that name. |
 | Custom layout | Backs up the JSON file and changes the panel references from `files` to `files-download`. Block settings, IDs, and other mods stay intact. |
-| Layout without Files | Stops before writing files. Select a layout with Files and run the installer again. |
+| Layout without Files | Installs the command palette entry and leaves the layout untouched. |
 | Layout already using the mod | Leaves the layout unchanged. This includes the earlier `main-download` layout. |
 
-The installer prints the backup path. Backups sit next to the profile
+When replacing existing files, the installer prints the backup path. Backups sit next to the profile
 directory. To return to a built-in layout, select it in Herdr. To restore
 a custom layout, copy its JSON file back from the backup. If you have
 customized the layout since installing, you can instead change
 `"mod": "files-download"` back to `"mod": "files"` in the relevant blocks.
 
-## Development and updates
+## Development
 
 Edit the source in this repository. Herdr runs the copy installed in your
 profile. Before updating, select the layout that uses the mod. On Windows,

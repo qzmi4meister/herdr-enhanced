@@ -1,7 +1,7 @@
 // A lazy file browser for the focused pane's folder, with remote editing and bounded previews.
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, Editor, EditorState, Textarea, TextareaState, ScrollHandle } from "gpui-base";
-import { spaces, panes, focused, exec, readTextFile, watchFolder, theme, settings, window, props, pickFolder, notify } from "herdr";
+import { spaces, panes, focused, exec, readTextFile, watchFolder, theme, settings, window, props, closeOverlay, pickFolder, notify } from "herdr";
 
 import { Documents, downloadFile } from "./documents.js";
 
@@ -475,7 +475,7 @@ export default class Files extends View {
     else this.refreshIfDue(cx);
     const t = theme();
     const font = this.code ? settings() : null;
-    const bare = props()?.bare === true;
+    const { bare = false, overlay } = props() ?? {};
     return v_flex().id("files").size_full().min_h(0).overflow_hidden().text_color(t.foreground).text_size(13)
       .track_focus(this.handle).on_key_down((e, cx) => {
         if (!this.editing && this.code && this.docs.current?.original !== undefined &&
@@ -494,7 +494,11 @@ export default class Files extends View {
         .when(Boolean(this.file), el => el.child(div().id("files-back").w(20).cursor_pointer().text_color(t.muted).on_click((_e, cx) => { this.show(null); cx.notify(); }).child("←")))
         .child((bare ? div().font_medium() : div().font_semibold()).child("Files"))
         .child(div().flex_1().min_w(0).truncate().text_right().text_size(bare ? 12.5 : 12).text_color(t.dim).child(this.file ?? this.root?.split(/[\\/]/).pop() ?? ""))
-        .when(Boolean(this.on && this.file), el => el.child(this.downloadButton(this.file, t))))
+        .when(Boolean(this.on && this.file), el => el.child(this.downloadButton(this.file, t)))
+        .when(Boolean(overlay), el => el.child(h_flex().id("files-close").size(24).items_center().justify_center()
+          .rounded(5).cursor_pointer().tooltip("Close Enhanced Files").hover(s => s.bg(t.hover))
+          .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+          .on_click(() => closeOverlay(overlay)).child("×"))))
       .child(this.addressBar(t))
       .child(this.docs.status(t))
       .when(Boolean(this.pathError), el => el.child(div().flex_none().px(12).pb(6).text_size(12).text_color(t.ansi1).child(this.pathError)))

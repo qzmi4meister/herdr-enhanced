@@ -6,6 +6,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import tempfile
+import time
 
 ROOT = Path(__file__).resolve().parent
 MOD_NAME = "files-download"
@@ -17,15 +18,19 @@ FILES = [
 ]
 
 
-def herdr(home, *args):
+def executable():
     cli = shutil.which("herdr-app")
     if not cli and os.name == "nt":
         local = Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData/Local")
         cli = local / "Programs/herdr-app/herdr-app.exe"
     elif not cli:
         cli = Path.home() / ".local/bin/herdr-app"
+    return cli
+
+
+def herdr(home, *args):
     result = subprocess.run(
-        [cli, *args], env=dict(os.environ, HERDR_APP_HOME=str(home)),
+        [executable(), *args], env=dict(os.environ, HERDR_APP_HOME=str(home)),
         capture_output=True, text=True, encoding="utf-8", timeout=15,
     )
     if result.returncode:
@@ -33,21 +38,41 @@ def herdr(home, *args):
     return json.loads(result.stdout)
 
 
-def active_layout(home):
+def start_herdr(home):
+    print("Opening Herdr...", flush=True)
+    process = subprocess.Popen(
+        [executable()], env=dict(os.environ, HERDR_APP_HOME=str(home)),
+        stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        start_new_session=os.name != "nt",
+    )
+    deadline = time.monotonic() + 15
+    while time.monotonic() < deadline:
+        time.sleep(0.25)
+        try:
+            return herdr(home, "status").get("layout")
+        except RuntimeError as error:
+            if "no Herdr window" not in str(error):
+                raise
+            if process.poll() not in (None, 0):
+                break
+    raise RuntimeError(
+        f"Could not open Herdr for {home}. Open it on your desktop and retry, "
+        "or use --palette-only to install without a running window."
+    )
+
+
+def active_layout(home, check):
     try:
-        return herdr(home, "status").get("layout"), None
-    except subprocess.TimeoutExpired as error:
-        raise RuntimeError(
-            "Herdr did not respond within 15 seconds. Run 'herdr-app status' and retry."
-        ) from error
+        return herdr(home, "status").get("layout")
     except (FileNotFoundError, RuntimeError) as error:
+        if not check and "no Herdr window" in str(error):
+            return start_herdr(home)
         saved = home / "shared.json"
-        if saved.is_file():
+        if (check or isinstance(error, FileNotFoundError)) and saved.is_file():
             name = json.loads(saved.read_bytes()).get("layout")
             if name:
-                print("Using last selected layout from shared.json")
-                return name, error
-        raise RuntimeError(f"Start Herdr and select a layout with a Files panel. Details: {error}") from error
+                return name
+        raise
 
 
 def target_path(home, rel):
@@ -80,7 +105,7 @@ def read_layout(home, name):
     layout = json.loads(original)
     refs = list(panel_refs(layout))
     if not refs:
-        raise ValueError(f"Layout '{name}' has no Files panel. Select a layout with Files first.")
+        return None, original, None
     if all(ref["mod"] == MOD_NAME for ref in refs):
         return path, original, None
     for ref in refs:
@@ -98,12 +123,13 @@ def write_file(path, data):
         staged.replace(path)
 
 
-def install(home, check=False, update=False):
+def install(home, check=False, update=False, palette_only=False):
     if home == ROOT or not (home / "layouts").is_dir():
-        raise ValueError("Choose an initialized Herdr profile with --home")
-    name, status_error = active_layout(home)
-    path, original, patched = read_layout(home, name)
-    print(f"Layout: {name}")
+        raise ValueError("Start Herdr once to initialize your profile or specify it with --home")
+    path = patched = None
+    if not palette_only:
+        name = active_layout(home, check)
+        path, original, patched = read_layout(home, name)
     changed = {}
     for rel in FILES:
         target = target_path(home, rel)
@@ -113,7 +139,9 @@ def install(home, check=False, update=False):
                 print(f"{'Changed' if target.exists() else 'Missing'}  {rel}")
             changed[target] = data
     if patched is None and not changed:
-        print("Files is connected and all mod files match")
+        print("Files is connected and all mod files match" if path else "All mod files match")
+        if not path and not check:
+            print("Choose 'Open Enhanced Files' in the command palette.")
         return 0
     if check:
         if patched is not None:
@@ -130,17 +158,17 @@ def install(home, check=False, update=False):
         bundled = json.loads(manifest.read_bytes()) if manifest.is_file() else {}
         known = {k[7:] for k in bundled if k.startswith("layout:")}
         if not known or name in known or name in ("main", "terminals", "win98"):
-            if status_error is not None:
-                raise RuntimeError(
-                    f"Cannot duplicate layout '{name}' without a running Herdr window. "
-                    f"Open Herdr with the profile at {home} and keep it open. "
-                    "Run 'herdr-app status' in this terminal, then retry the installer. "
-                    f"Details: {status_error}"
-                ) from status_error
             clone_name = name + "-files"
-            if (home / "layouts" / (clone_name + ".json")).exists():
-                raise ValueError(f"Layout '{clone_name}' already exists. Select it in Herdr and retry.")
-        existing.append(path)
+            clone = target_path(home, Path("layouts") / (clone_name + ".json"))
+            if clone.exists():
+                path, original, patched = read_layout(home, clone_name)
+                source = json.loads(original).get("cloned_from") or {}
+                if path is None or patched is not None or source.get("name") != name:
+                    raise ValueError(f"Layout '{clone_name}' already exists. Select it in Herdr and retry.")
+                herdr(home, "do", "layout.switch", json.dumps({"name": clone_name}))
+                clone_name = None
+        if patched is not None and not clone_name:
+            existing.append(path)
     if existing:
         backup = Path(tempfile.mkdtemp(prefix="herdr-enhanced-backup-", dir=home.parent))
         print(f"Backup: {backup}")
@@ -151,9 +179,8 @@ def install(home, check=False, update=False):
 
     if clone_name:
         # Only the app can carry over saved panel sizes, theme choices and layout options.
-        print(f"Duplicating {name} as {clone_name} in Herdr...", flush=True)
+        print("Connecting the Files panel...", flush=True)
         herdr(home, "do", "layout.clone", json.dumps({"name": name, "as": clone_name}))
-        print(f"Herdr created and selected {clone_name}")
         path, original, patched = read_layout(home, clone_name)
 
     for target, data in changed.items():
@@ -162,7 +189,8 @@ def install(home, check=False, update=False):
         if path.read_bytes() != original:
             raise RuntimeError("Layout changed during installation. Run the installer again.")
         write_file(path, patched)
-    print(f"Installed {MOD_NAME} for {path.stem}")
+    print("Installed Enhanced Files in the Files panel" if path else
+          "Installed. Choose 'Open Enhanced Files' in the command palette.")
     return 0
 
 
@@ -171,13 +199,16 @@ def main():
     config = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
     default = os.environ.get("HERDR_APP_HOME") or config / "herdr-app"
     parser.add_argument("--home", type=Path, default=default, help="Herdr profile directory")
+    parser.add_argument("--palette-only", action="store_true", help="Install without changing any layout")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--check", action="store_true", help="Report differences without writing")
     mode.add_argument("--update", action="store_true", help="Back up and replace changed mod files")
     args = parser.parse_args()
     try:
-        return install(args.home.expanduser().resolve(), args.check, args.update)
-    except (OSError, ValueError, RuntimeError, subprocess.TimeoutExpired) as error:
+        return install(args.home.expanduser().resolve(), args.check, args.update, args.palette_only)
+    except subprocess.TimeoutExpired:
+        parser.error("Herdr did not respond within 15 seconds. Check 'herdr-app status' and retry.")
+    except (OSError, ValueError, RuntimeError) as error:
         parser.error(str(error))
 
 
