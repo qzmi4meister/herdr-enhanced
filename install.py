@@ -35,15 +35,19 @@ def herdr(home, *args):
 
 def active_layout(home):
     try:
-        return herdr(home, "status").get("layout")
-    except (FileNotFoundError, RuntimeError):
+        return herdr(home, "status").get("layout"), None
+    except subprocess.TimeoutExpired as error:
+        raise RuntimeError(
+            "Herdr did not respond within 15 seconds. Run 'herdr-app status' and retry."
+        ) from error
+    except (FileNotFoundError, RuntimeError) as error:
         saved = home / "shared.json"
         if saved.is_file():
             name = json.loads(saved.read_bytes()).get("layout")
             if name:
                 print("Using last selected layout from shared.json")
-                return name
-        raise RuntimeError("Start Herdr and select a layout with a Files panel.")
+                return name, error
+        raise RuntimeError(f"Start Herdr and select a layout with a Files panel. Details: {error}") from error
 
 
 def target_path(home, rel):
@@ -97,7 +101,7 @@ def write_file(path, data):
 def install(home, check=False, update=False):
     if home == ROOT or not (home / "layouts").is_dir():
         raise ValueError("Choose an initialized Herdr profile with --home")
-    name = active_layout(home)
+    name, status_error = active_layout(home)
     path, original, patched = read_layout(home, name)
     print(f"Layout: {name}")
     changed = {}
@@ -105,14 +109,15 @@ def install(home, check=False, update=False):
         target = target_path(home, rel)
         data = (ROOT / rel).read_bytes()
         if not target.exists() or target.read_bytes() != data:
-            print(f"{'Changed' if target.exists() else 'Missing'}  {rel}")
+            if check:
+                print(f"{'Changed' if target.exists() else 'Missing'}  {rel}")
             changed[target] = data
-    if patched is not None:
-        print(f"Connect Files to {MOD_NAME}")
-    elif not changed:
+    if patched is None and not changed:
         print("Files is connected and all mod files match")
         return 0
     if check:
+        if patched is not None:
+            print(f"Connect Files to {MOD_NAME}")
         return 1
 
     existing = [target for target in changed if target.exists()]
@@ -125,6 +130,13 @@ def install(home, check=False, update=False):
         bundled = json.loads(manifest.read_bytes()) if manifest.is_file() else {}
         known = {k[7:] for k in bundled if k.startswith("layout:")}
         if not known or name in known or name in ("main", "terminals", "win98"):
+            if status_error is not None:
+                raise RuntimeError(
+                    f"Cannot duplicate layout '{name}' without a running Herdr window. "
+                    f"Open Herdr with the profile at {home} and keep it open. "
+                    "Run 'herdr-app status' in this terminal, then retry the installer. "
+                    f"Details: {status_error}"
+                ) from status_error
             clone_name = name + "-files"
             if (home / "layouts" / (clone_name + ".json")).exists():
                 raise ValueError(f"Layout '{clone_name}' already exists. Select it in Herdr and retry.")
@@ -139,6 +151,7 @@ def install(home, check=False, update=False):
 
     if clone_name:
         # Only the app can carry over saved panel sizes, theme choices and layout options.
+        print(f"Duplicating {name} as {clone_name} in Herdr...", flush=True)
         herdr(home, "do", "layout.clone", json.dumps({"name": name, "as": clone_name}))
         print(f"Herdr created and selected {clone_name}")
         path, original, patched = read_layout(home, clone_name)

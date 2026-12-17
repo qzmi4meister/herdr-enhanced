@@ -8,7 +8,9 @@ with Herdr 0.1.21. It keeps your theme, panel positions, and panel sizes.
 ## Quick start
 
 1. Install Python 3.9 or later on your computer. Start Herdr and select a
-   layout that includes the built-in **Files** panel.
+   layout that includes the built-in **Files** panel. Keep the window open
+   throughout installation. Run the installer on the computer running the
+   Herdr desktop app, in a local terminal under the same user account.
 2. Connect to a Linux machine through Herdr over SSH. The remote machine needs
    `sh` and `python3`. The mod uses Herdr Core (`herdr-core` or `hc`) to run
    commands that read and save files and check Git status.
@@ -19,19 +21,31 @@ with Herdr 0.1.21. It keeps your theme, panel positions, and panel sizes.
 
 ```sh
 export PATH="$HOME/.local/bin:$PATH"
-herdr-app check "$PWD/mods/files-download"
+herdr-app status
 python3 install.py
 ```
 
 ### Windows PowerShell
 
 ```powershell
-herdr-app check .\mods\files-download
+herdr-app status
 py -3 install.py
 ```
 
 If only `python` is available, use it in place of `py -3`. Restart Herdr after
 installing Python so it picks up changes to `PATH`.
+
+### Verify the installation
+
+`herdr-app status` should show your current layout. If it cannot reach the
+window, open Herdr on the same desktop and check that the app and the terminal
+use the same profile (`HERDR_APP_HOME`). On Linux, also check `XDG_CONFIG_HOME`.
+Retry the installer once the status command works.
+
+For the default `main` layout, look for `Installed files-download for main-files`.
+If a previous attempt already created `main-files`, select it in Herdr and
+run the installer again. Use `python3 install.py --check` to verify the files
+and panel connection. A backup path alone does not confirm installation.
 
 ## Browse and download files
 
@@ -161,6 +175,10 @@ python3 install.py --check
 python3 install.py --update
 herdr-app status
 ```
+
+`herdr-app check` validates the mod in isolation. Herdr 0.1.21 can print a
+`cx.timer.every` warning when unloading the mod even if it reports
+`check passed`. This check does not test the connection to a running window.
 
 `--check` reports differences without writing files and exits with code 1
 if it finds any. `--update` backs up the files it replaces. Herdr reloads

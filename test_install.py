@@ -101,6 +101,20 @@ class ProfileTests(unittest.TestCase):
         self.assertEqual(self.run_install(), 0)
         self.assertEqual(self.run_install(check=True), 0)
 
+    def test_offline_bundled_layout_stops_before_backup(self):
+        self.layout.rename(self.layouts / "main.json")
+        (self.home / "shared.json").write_text('{"layout":"main"}')
+        self.cli.side_effect = RuntimeError("no Herdr window")
+        self.assertEqual(self.run_install(check=True), 1)
+        self.cli.reset_mock()
+        with self.assertRaisesRegex(RuntimeError, "herdr-app status.*no Herdr window"):
+            self.run_install()
+        self.cli.assert_called_once_with(self.home, "status")
+        self.assertFalse(self.backups())
+        self.assertFalse((self.home / "mods").exists())
+        self.assertFalse((self.layouts / "main-files.json").exists())
+        self.assertEqual(json.loads((self.layouts / "main.json").read_bytes()), self.original)
+
     def test_existing_clone_is_not_overwritten(self):
         self.cli.return_value = {"layout": "main"}
         self.layout.rename(self.layouts / "main.json")
